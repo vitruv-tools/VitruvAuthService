@@ -1,0 +1,201 @@
+{
+  "realm": "methodologist",
+  "displayName": "Vitruv",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": "$(env:REGISTRATION_ALLOWED)",
+  "registrationEmailAsUsername": false,
+  "verifyEmail": "$(env:VERIFY_EMAIL)",
+  "resetPasswordAllowed": "$(env:RESET_PASSWORD_ALLOWED)",
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "smtpServer": {
+    "host": "$(env:SMTP_HOST)",
+    "port": "$(env:SMTP_PORT)",
+    "from": "$(env:SMTP_FROM)",
+    "fromDisplayName": "$(env:SMTP_FROM_DISPLAY_NAME)",
+    "auth": "$(env:SMTP_AUTH)",
+    "user": "$(env:SMTP_USER)",
+    "password": "$(env:SMTP_PASSWORD)",
+    "starttls": "$(env:SMTP_STARTTLS)",
+    "ssl": "$(env:SMTP_SSL)"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "Every user of the applications; part of the default roles"
+      },
+      {
+        "name": "collaboration-service",
+        "description": "Lets the collaboration server read and sync any project through the internal endpoints"
+      },
+      {
+        "name": "methodologist-backend",
+        "description": "Lets the backend call the internal endpoints of the collaboration server, e.g. to reload a project"
+      },
+      {
+        "name": "default-roles-methodologist",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": ["offline_access", "uma_authorization", "user"],
+          "client": {
+            "account": ["manage-account", "view-profile"]
+          }
+        }
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "methodologist-frontend",
+      "name": "Methodologist frontend",
+      "description": "Sign-in of the Methodologist frontend: authorization code flow with PKCE (S256).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "$(env:METHODOLOGIST_FRONTEND_URL)",
+      "baseUrl": "/",
+      "redirectUris": [
+        "$(env:METHODOLOGIST_FRONTEND_URL)/*",
+        "$(env:METHODOLOGIST_FRONTEND_ALT_URL)/*"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "roles", "profile", "basic", "email"],
+      "optionalClientScopes": ["offline_access"]
+    },
+    {
+      "clientId": "devwebhub-frontend",
+      "name": "DevWebHub frontend",
+      "description": "Sign-in of the DevWebHub frontend: authorization code flow with PKCE (S256).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "$(env:DEVWEBHUB_FRONTEND_URL)",
+      "baseUrl": "/",
+      "redirectUris": [
+        "$(env:DEVWEBHUB_FRONTEND_URL)/*",
+        "$(env:DEVWEBHUB_FRONTEND_ALT_URL)/*"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "roles", "profile", "basic", "email"],
+      "optionalClientScopes": ["offline_access"]
+    },
+    {
+      "clientId": "normal-customer-mobile-app",
+      "name": "Methodologist frontend (old sign-in)",
+      "description": "Used by the Methodologist backend's login endpoint (password grant) and the frontend's fast login until they switch to methodologist-frontend; remove it then (methodologistUI-backend#472).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["/*"],
+      "webOrigins": ["/*"],
+      "attributes": {
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "roles", "profile", "basic", "email"],
+      "optionalClientScopes": ["address", "phone", "offline_access", "organization", "microprofile-jwt"]
+    },
+    {
+      "clientId": "methodologist-backend",
+      "name": "Methodologist backend",
+      "description": "Service account of the backend for calling the collaboration server (client credentials grant). Without full scope, its tokens carry only its role methodologist-backend, not default roles such as user.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "$(env:METHODOLOGIST_BACKEND_CLIENT_SECRET)",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": ["service_account", "acr", "roles", "basic"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "collaboration-service",
+      "name": "Collaboration server",
+      "description": "Service account of the collaboration server (client credentials grant). Without full scope, its tokens carry only its role collaboration-service, not default roles such as user.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "$(env:COLLABORATION_SERVICE_CLIENT_SECRET)",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": ["service_account", "acr", "roles", "basic"],
+      "optionalClientScopes": []
+    }
+  ],
+  "scopeMappings": [
+    { "clientScope": "offline_access", "roles": ["offline_access"] },
+    { "client": "methodologist-backend", "roles": ["methodologist-backend"] },
+    { "client": "collaboration-service", "roles": ["collaboration-service"] }
+  ],
+  "users": [
+    {
+      "username": "service-account-methodologist-backend",
+      "enabled": true,
+      "serviceAccountClientId": "methodologist-backend",
+      "realmRoles": ["methodologist-backend"]
+    },
+    {
+      "username": "service-account-collaboration-service",
+      "enabled": true,
+      "serviceAccountClientId": "collaboration-service",
+      "realmRoles": ["collaboration-service"]
+    }
+  ]
+}

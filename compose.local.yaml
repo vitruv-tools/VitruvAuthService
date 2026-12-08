@@ -1,0 +1,20 @@
+# Local development: Keycloak in development mode on http://localhost:7668, the address the
+# backend's application-dev.properties expects, and Mailpit to catch the e-mails Keycloak sends
+# (sign-up verification, password reset) at http://localhost:8025.
+#
+#   cp .env.example .env
+#   docker compose -f compose.yaml -f compose.local.yaml up -d
+services:
+  keycloak:
+    command: start-dev
+    ports:
+      - "7668:8081"
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "8025:8025"
+    restart: unless-stopped
