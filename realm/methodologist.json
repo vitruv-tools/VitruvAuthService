@@ -12,6 +12,7 @@
   "editUsernameAllowed": false,
   "rememberMe": false,
   "bruteForceProtected": true,
+  "passwordPolicy": "length(8) and maxLength(256) and notUsername and notEmail and passwordHistory(3)",
   "smtpServer": {
     "host": "$(env:SMTP_HOST)",
     "port": "$(env:SMTP_PORT)",
@@ -104,6 +105,21 @@
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false"
       },
+      "protocolMappers": [
+        {
+          "name": "audience vitruv-devwebhub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "vitruv-devwebhub",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true",
+            "lightweight.claim": "false"
+          }
+        }
+      ],
       "defaultClientScopes": ["web-origins", "acr", "roles", "profile", "basic", "email"],
       "optionalClientScopes": ["offline_access"]
     },
@@ -119,8 +135,11 @@
       "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
-      "redirectUris": ["/*"],
-      "webOrigins": ["/*"],
+      "redirectUris": [
+        "$(env:METHODOLOGIST_FRONTEND_URL)/login/callback",
+        "$(env:METHODOLOGIST_FRONTEND_ALT_URL)/login/callback"
+      ],
+      "webOrigins": ["+"],
       "attributes": {
         "backchannel.logout.session.required": "true",
         "backchannel.logout.revoke.offline.tokens": "false",

@@ -1,0 +1,25 @@
+name: CI
+
+# Runs scripts/check.sh: the stack from scratch with the local and with the production overlay,
+# checked from the outside by tests/smoke_test.py.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Run the checks
+        run: scripts/check.sh --down

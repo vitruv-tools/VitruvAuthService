@@ -5,6 +5,11 @@
 #   docker compose -f compose.yaml -f compose.production.yaml up -d
 services:
   keycloak:
+    environment:
+      # Keycloak takes X-Forwarded-* headers only from these addresses and ignores them from any
+      # other: the subnet(s) of the application stack's network, whose reverse proxy sets them
+      # (every other container there could, too). See the README.
+      KC_PROXY_TRUSTED_ADDRESSES: ${KEYCLOAK_PROXY_TRUSTED_ADDRESSES:?set KEYCLOAK_PROXY_TRUSTED_ADDRESSES in .env, the subnet of APPS_NETWORK}
     networks:
       - default
       - apps

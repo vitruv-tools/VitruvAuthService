@@ -9,31 +9,42 @@ name: vitruv-auth
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.1.0}
+    # Upgrade together with the keycloak-config image below, and check the security advisories
+    # (https://github.com/keycloak/keycloak/security/advisories) when choosing a version.
+    image: quay.io/keycloak/keycloak:26.8.2
     command: start
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in .env}
-      # Only used when the master realm has no admin yet, i.e. on the first start.
+      # Used only when Keycloak creates the master realm, i.e. on the first start with an empty
+      # database (on a server: the import of the README's step 4). Changing them later changes
+      # nothing in Keycloak, but keycloak-config signs in with them: change the password in
+      # Keycloak first.
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?set KEYCLOAK_ADMIN_USERNAME in .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
       # TLS ends at the reverse proxy in front of Keycloak, which forwards plain HTTP.
       KC_HTTP_ENABLED: "true"
       KC_HTTP_PORT: "8081"
       KC_PROXY_HEADERS: xforwarded
-      # Empty: Keycloak takes its address from each request, so the frontends can reach it under
-      # more than one address (e.g. a domain and an IPv6 address). The tokens' issuer is then the
-      # address a token was requested at.
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-}
-      KC_HOSTNAME_STRICT: ${KEYCLOAK_HOSTNAME_STRICT:-false}
+      # The public URL of Keycloak, including the path browsers reach it under. Keycloak builds the
+      # URLs it sends browsers to (login pages, the links in its e-mails) and the tokens' issuer
+      # from it, never from the Host or X-Forwarded-Host header of a request, which a client can
+      # forge.
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME in .env, the public URL of Keycloak}
+      # Only the endpoints services call directly (token, keys, user info, introspection) follow the
+      # address a request came in at, so services can keep using e.g. http://keycloak:8081. The
+      # issuer stays the same for them.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # Where the admin console is opened, if not at KEYCLOAK_HOSTNAME (whose proxy may not pass
+      # /admin/ on), e.g. through an SSH tunnel, see the README. Fixed as well.
+      KC_HOSTNAME_ADMIN: ${KEYCLOAK_HOSTNAME_ADMIN:-${KEYCLOAK_HOSTNAME}}
       # Path Keycloak serves everything under: / (Keycloak's default) or e.g. /auth, as Keycloak
       # did before version 17. The health endpoints stay at /health on the management port.
       KC_HTTP_RELATIVE_PATH: ${KEYCLOAK_RELATIVE_PATH:-/}
       KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
       KC_HEALTH_ENABLED: "true"
-      KC_METRICS_ENABLED: "true"
       KC_LOG_LEVEL: info
       JAVA_OPTS_KC_HEAP: -Xms64m -Xmx${KEYCLOAK_MAX_HEAP:-512m}
     healthcheck:
@@ -73,7 +84,9 @@ services:
   # leaves everything else alone: users, the identity providers set up by hand (e.g. the KIT
   # sign-in), and resources it did not create itself (it keeps track of those in the realm).
   keycloak-config:
-    image: adorsys/keycloak-config-cli:${KEYCLOAK_CONFIG_CLI_VERSION:-6.6.0}-${KEYCLOAK_VERSION:-26.1.0}
+    # Built for one Keycloak version (<cli version>-<Keycloak version>). There is no image for
+    # 26.8.2 yet; the one for 26.8.1 is used, and scripts/check.sh shows that the two work together.
+    image: adorsys/keycloak-config-cli:6.6.0-26.8.1
     environment:
       KEYCLOAK_URL: http://keycloak:8081${KEYCLOAK_RELATIVE_PATH:-/}
       KEYCLOAK_USER: ${KEYCLOAK_ADMIN_USERNAME}
