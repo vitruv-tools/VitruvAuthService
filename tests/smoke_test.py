@@ -90,6 +90,9 @@ FRONTEND_URLS = {
     "methodologist-frontend": S["METHODOLOGIST_FRONTEND_URL"],
     "devwebhub-frontend": S["DEVWEBHUB_FRONTEND_URL"],
 }
+# Clients that accept only /login/callback, and /login after signing out. DevWebHub has no fixed
+# callback yet, so its client accepts any path of its frontend.
+EXACT_CALLBACK_CLIENTS = ("methodologist-frontend",)
 failures = []
 
 
@@ -282,6 +285,14 @@ def check_pkce_client(client_id, user_id):
         status == 400 and "redirect_uri" in page,
         "%s: refuses a redirect address that is not registered" % client_id,
     )
+    if client_id in EXACT_CALLBACK_CLIENTS:
+        status, _, page = call(
+            browser(), authorization_url(client_id, FRONTEND_URLS[client_id] + "/other", challenge)
+        )
+        check(
+            status == 400 and "redirect_uri" in page,
+            "%s: refuses another path of the frontend than /login/callback" % client_id,
+        )
 
     status, body = token(
         {
@@ -354,6 +365,33 @@ def check_pkce_client(client_id, user_id):
                 body.get("refresh_token") is not None,
                 "%s: issues a refresh token" % client_id,
             )
+            if client_id in EXACT_CALLBACK_CLIENTS:
+                check_logout(client_id, body.get("id_token"))
+
+
+def check_logout(client_id, id_token):
+    """Signing out (a form POST with the ID token, as the frontend sends it) returns only to /login."""
+    url = REALM_URL + "/protocol/openid-connect/logout"
+    login_page = FRONTEND_URLS[client_id] + "/login"
+    status, headers, _ = call(
+        browser(),
+        url,
+        {"client_id": client_id, "id_token_hint": id_token, "post_logout_redirect_uri": FRONTEND_URLS[client_id] + "/other"},
+    )
+    check(
+        status == 400 and not headers.get("Location"),
+        "%s: refuses to return to another path of the frontend after signing out" % client_id,
+    )
+    status, headers, _ = call(
+        browser(),
+        url,
+        {"client_id": client_id, "id_token_hint": id_token, "post_logout_redirect_uri": login_page},
+    )
+    location = headers.get("Location", "")
+    check(
+        status == 302 and location.split("?")[0] == login_page,
+        "%s: signs out and returns to /login" % client_id,
+    )
 
 
 def check_service_account(client_id, secret_key, role):
