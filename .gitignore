@@ -1,0 +1,6 @@
+.env
+# A realm export holds password hashes, signing keys and identity provider secrets. The README
+# puts it outside this clone; these keep it out of a commit if it lands here anyway.
+*-realm.json
+*-users-*.json
+/old-keycloak-data/
