@@ -8,12 +8,12 @@
 #                              ports 7668 and 8025)
 #   scripts/check.sh --down    removes them and their data afterwards (CI does this)
 #
-# 1. Local overlay (project vitruv-auth-check): starts Keycloak and Mailpit, runs
-#    tests/smoke_test.py, applies the realm a second time and checks that this kept a user and an
-#    identity provider created by hand.
+# 1. Local overlay (project vitruv-auth-check): starts Keycloak and Mailpit, creates the demo user,
+#    runs tests/smoke_test.py, applies the realm a second time and checks that this kept a user and
+#    an identity provider created by hand.
 # 2. Production overlay (project vitruv-auth-check-production): Keycloak in `start` mode on a
 #    network standing in for the application stack's, nothing published on the host. Runs the smoke
-#    test from a container on that network. There is no reverse proxy, so Keycloak's public URL is
+#    test from a container on that network, which also checks that there is no demo user. There is no reverse proxy, so Keycloak's public URL is
 #    its internal one (http://keycloak:8081); the checks also reach it under its container name, as
 #    a service would under another address.
 #
@@ -79,10 +79,12 @@ echo "=== Local overlay ==="
 "${local_compose[@]}" up -d --wait keycloak mailpit
 # `up` starts keycloak-config once Keycloak is healthy; wait for it to apply the realm and exit.
 "${local_compose[@]}" up --exit-code-from keycloak-config keycloak-config
+# The local overlay's demo user, as `docker compose up` creates it after keycloak-config.
+"${local_compose[@]}" run --rm --no-deps demo-user
 
 echo
 echo "--- First check ---"
-ENV_FILE=.env.example KEYCLOAK_URL="$local_url" KEYCLOAK_HOSTNAME="$local_url" \
+ENV_FILE=.env.example KEYCLOAK_URL="$local_url" KEYCLOAK_HOSTNAME="$local_url" EXPECT_DEMO_USER=true \
   python3 tests/smoke_test.py --prepare-reapply
 
 echo
@@ -91,7 +93,7 @@ echo "--- Applying the realm again ---"
 
 echo
 echo "--- Check after applying the realm again ---"
-ENV_FILE=.env.example KEYCLOAK_URL="$local_url" KEYCLOAK_HOSTNAME="$local_url" \
+ENV_FILE=.env.example KEYCLOAK_URL="$local_url" KEYCLOAK_HOSTNAME="$local_url" EXPECT_DEMO_USER=true \
   python3 tests/smoke_test.py --after-reapply
 
 if [[ "$down_afterwards" == "--down" ]]; then
