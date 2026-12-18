@@ -25,24 +25,28 @@ stay as they are.
 
 | Client | Type | Used by | Sign-in |
 | --- | --- | --- | --- |
-| `methodologist-frontend` | public | Methodologist frontend | authorization code flow with PKCE (`S256`, required) |
+| `methodologist-frontend` | public | Methodologist frontend | authorization code flow with PKCE (`S256`, required), back to `/login/callback` |
 | `devwebhub-frontend` | public | DevWebHub frontend | authorization code flow with PKCE (`S256`, required) |
-| `normal-customer-mobile-app` | public | Methodologist backend's `/api/v1/users/login` and the frontend's fast login, until they move to `methodologist-frontend` | password grant, authorization code flow without PKCE back to the Methodologist frontend |
+| `normal-customer-mobile-app` | public | Methodologist backend's `/api/v1/users/login` and the fast login of frontends before [Vitruv-UI-Methodologist#789](https://github.com/vitruv-tools/Vitruv-UI-Methodologist/pull/789) | password grant, authorization code flow without PKCE back to the Methodologist frontend |
 | `methodologist-backend` | confidential | backend, to call the collaboration server | client credentials, role `methodologist-backend` |
 | `collaboration-service` | confidential | collaboration server, to call the backend | client credentials, role `collaboration-service` |
 
-- The two frontend clients accept redirects to any path under their frontend's address
-  (`METHODOLOGIST_FRONTEND_URL`, `DEVWEBHUB_FRONTEND_URL`) and a second address of the same
-  frontend (`*_ALT_URL`, e.g. the server's IPv6 address). They refuse the password grant and any
-  authorization request without a PKCE code challenge. Each environment (local, staging, production)
-  runs its own Keycloak with its own frontend addresses in `.env`.
+- Each frontend client works for its frontend's address (`METHODOLOGIST_FRONTEND_URL`,
+  `DEVWEBHUB_FRONTEND_URL`) and a second address of the same frontend (`*_ALT_URL`, e.g. the
+  server's IPv6 address). `methodologist-frontend` accepts only `/login/callback` there as redirect
+  address, and `/login` after signing out: the paths the Methodologist frontend uses since
+  Vitruv-UI-Methodologist#789, for signing in and up, the password change and the e-mail links.
+  `devwebhub-frontend` accepts any path until DevWebHub has a fixed callback. Both refuse the
+  password grant and any authorization request without a PKCE code challenge. Each environment
+  (local, staging, production) runs its own Keycloak with its own frontend addresses in `.env`.
 - Tokens of `devwebhub-frontend` carry the audience `vitruv-devwebhub`, which the DevWebHub backend
   requires ([Vitruv-DevWebHub-Backend#41](https://github.com/vitruv-tools/Vitruv-DevWebHub-Backend/issues/41));
   tokens of `methodologist-frontend` don't.
 - `normal-customer-mobile-app` is today's client, password grant included. Its redirects used to be
   relative (`/*`), i.e. relative to whatever host a request named. As it runs the code flow without
   PKCE, it now accepts only the fast login's callback, `/login/callback` at the Methodologist
-  frontend's two addresses. It goes away once the backend no longer signs users in itself
+  frontend's two addresses. The frontend from Vitruv-UI-Methodologist#789 no longer uses it. It goes
+  away once the backend no longer signs users in itself
   ([methodologistUI-backend#472](https://github.com/vitruv-tools/methodologistUI-backend/issues/472)).
 - New users get the realm role `user` (through the default roles), which the backend requires.
   Keycloak gives service accounts the default roles too; the two service-account clients therefore
@@ -121,6 +125,8 @@ that:
 
 - both frontend clients sign a user in with the code flow and PKCE, refuse a request without PKCE,
   a wrong code verifier, an unregistered redirect address and the password grant;
+- `methodologist-frontend` refuses other paths of its frontend than `/login/callback`, and signing
+  out (with the ID token, as the frontend POSTs it) returns to `/login` only;
 - their tokens carry the claims the backend's sign-in sync needs, the role `user`, the issuer
   `<KEYCLOAK_HOSTNAME>/realms/methodologist`, and the DevWebHub audience only for DevWebHub;
 - `normal-customer-mobile-app` still allows the password grant and the fast login's redirect, and
@@ -151,11 +157,11 @@ docker inspect <old keycloak container> \
 ```
 
 - `KC_HOSTNAME`, `KC_PROXY_HEADERS` and `KC_HTTP_RELATIVE_PATH`: the frontend's nginx proxies
-  `/realms/` to `keycloak:8081`, while the fast login calls `<API base URL>/auth/realms/...`. If the
+  `/realms/` to `keycloak:8081`, while the frontend signs in at `<API base URL>/auth/realms/...`. If the
   old Keycloak serves under `/auth`, set `KEYCLOAK_RELATIVE_PATH=/auth`; if a proxy in front strips
   `/auth`, leave it at `/`.
 - The issuer. `KEYCLOAK_HOSTNAME` is Keycloak's public URL, with `https://` and the path browsers
-  use, e.g. `https://mwa.sdq.kastel.kit.edu`; every token's issuer becomes
+  use, e.g. `https://mwa.sdq.kastel.kit.edu/auth`; every token's issuer becomes
   `<KEYCLOAK_HOSTNAME>/realms/methodologist`. If the old Keycloak had `KC_HOSTNAME` set, use that
   URL, and the issuer stays as it is. If it took its address from each request, its tokens' issuer
   was the address they were requested at. Before step 4, make both applications accept the new
@@ -172,8 +178,11 @@ docker inspect <old keycloak container> \
 - What browsers reach at `KEYCLOAK_HOSTNAME`. Keycloak now sends every browser there, whichever
   address it opened, so the proxy in front must pass `<KEYCLOAK_HOSTNAME>/realms/` and
   `<KEYCLOAK_HOSTNAME>/resources/` (the login pages' CSS and JavaScript) on to `keycloak:8081`.
-  Its host must be the one the fast login opens (the frontend build's `REACT_APP_KEYCLOAK_BASE_URL`,
-  otherwise `REACT_APP_API_BASE_URL`), as Keycloak's cookies belong to the host a browser opened.
+  It must be the Methodologist frontend build's `REACT_APP_KEYCLOAK_URL`, path included
+  (`https://mwa.sdq.kastel.kit.edu/auth` in its `.env.production`): the frontend sends browsers
+  there, and Keycloak's cookies belong to the host and path a browser opened. Frontends before
+  Vitruv-UI-Methodologist#789 open `<REACT_APP_KEYCLOAK_BASE_URL or REACT_APP_API_BASE_URL>/auth`
+  for the fast login, the same address.
   The KIT and FeLS registrations must accept
   `<KEYCLOAK_HOSTNAME>/realms/methodologist/broker/<kit|fels>/endpoint` as redirect address.
 - The admin console isn't public: the frontend's proxy doesn't pass `/admin/` on. To use it, find
@@ -292,10 +301,11 @@ docker inspect <old keycloak container> \
 
 Leave `VERIFY_EMAIL=false` while the Methodologist backend still signs users in with the password
 grant. Users created by the backend's own sign-up have an unverified e-mail address in Keycloak, and
-once verification is on, Keycloak refuses their password sign-in. Turn it on when the frontend signs
-in through Keycloak's pages
-([methodologistUI-backend#465](https://github.com/vitruv-tools/methodologistUI-backend/issues/465)),
-after marking the existing users' addresses as verified.
+once verification is on, Keycloak refuses their password sign-in. Turn it on together with
+`REGISTRATION_ALLOWED` and `RESET_PASSWORD_ALLOWED` when the frontend from
+[Vitruv-UI-Methodologist#789](https://github.com/vitruv-tools/Vitruv-UI-Methodologist/pull/789)
+is deployed, after marking the existing users' addresses as verified: that frontend signs everyone
+in, up and through password resets on Keycloak's pages only, so its *Sign Up* needs registration on.
 
 Keep `REGISTRATION_ALLOWED=false` as long as `VERIFY_EMAIL=false`: Keycloak's sign-up would accept
 any e-mail address unchecked, and the backend's sign-in sync takes it as verified (it creates the
