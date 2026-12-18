@@ -89,6 +89,10 @@ docker compose -f compose.yaml -f compose.local.yaml up -d
 - Keycloak: <http://localhost:7668>, admin console with `admin` / `admin`. That's the address
   `application-dev.properties` of the backend expects, with the same service-account secrets.
 - Mailpit, which catches every e-mail Keycloak sends: <http://localhost:8025>.
+- A demo user, `demo` / `vitruv-demo` (`DEMO_USERNAME`, `DEMO_PASSWORD` in `.env`), with the role
+  `user`, to sign in to both frontends right away. The service `demo-user` of `compose.local.yaml`
+  creates it once the realm is applied and leaves an existing one alone. Only the local overlay has
+  it: staging and production get no user with a known password.
 
 To check the setup from scratch, run:
 
@@ -102,8 +106,9 @@ and never touches the stack started above, whose data it can't remove. It refuse
 that stack runs, as both use the ports 7668 and 8025 (stop it with
 `docker compose -f compose.yaml -f compose.local.yaml stop`; its data stays). It
 
-1. starts the stack with the local overlay, runs `tests/smoke_test.py`, applies the realm a second
-   time and checks again that this kept a user and an identity provider created by hand;
+1. starts the stack with the local overlay, creates the demo user, runs `tests/smoke_test.py`,
+   applies the realm a second time and checks again that this kept a user and an identity provider
+   created by hand;
 2. starts it with the production overlay on a network standing in for the application stack's,
    checks that Keycloak runs in `start` mode and publishes no port, and runs the smoke test from a
    container on that network, also reaching Keycloak there under a second address as a service
@@ -124,7 +129,9 @@ that:
   Keycloak under another address gets the token and key endpoints there and the same issuer;
 - sign-up and password reset are there exactly when switched on, the reset e-mail is sent, and
   neither its link nor the login pages follow a forged `X-Forwarded-Host`;
-- the password policy refuses short passwords and the username or e-mail address as password.
+- the password policy refuses short passwords and the username or e-mail address as password;
+- the local overlay's demo user signs in to both frontends with the code flow and PKCE and has the
+  role `user`, and anywhere else (the production overlay, a server) there is no demo user.
 
 It creates the user `smoke-test-user` with a password generated for the run and deletes it again.
 

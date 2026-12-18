@@ -1,6 +1,7 @@
 # Local development: Keycloak in development mode on http://localhost:7668, the address the
-# backend's application-dev.properties expects, and Mailpit to catch the e-mails Keycloak sends
-# (sign-up verification, password reset) at http://localhost:8025.
+# backend's application-dev.properties expects, Mailpit to catch the e-mails Keycloak sends
+# (sign-up verification, password reset) at http://localhost:8025, and a demo user to sign in to
+# both frontends with (DEMO_USERNAME and DEMO_PASSWORD in .env).
 #
 #   cp .env.example .env
 #   docker compose -f compose.yaml -f compose.local.yaml up -d
@@ -18,3 +19,21 @@ services:
     ports:
       - "8025:8025"
     restart: unless-stopped
+
+  # Creates the demo user once keycloak-config has applied the realm, then exits. Only this overlay
+  # has it, so staging and production never get a user with a known password.
+  demo-user:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["/bin/bash", "/scripts/create-demo-user.sh"]
+    environment:
+      KEYCLOAK_URL: http://keycloak:8081${KEYCLOAK_RELATIVE_PATH:-/}
+      KEYCLOAK_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      DEMO_USERNAME: ${DEMO_USERNAME:-demo}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-vitruv-demo}
+    volumes:
+      - ./scripts/create-demo-user.sh:/scripts/create-demo-user.sh:ro
+    depends_on:
+      keycloak-config:
+        condition: service_completed_successfully
+    restart: "no"

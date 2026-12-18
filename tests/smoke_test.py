@@ -20,6 +20,9 @@ variables override them:
   to a browser and the tokens' issuer must start with it, whatever X-Forwarded-Host says.
 - MAILPIT_URL: the Mailpit of compose.local.yaml (default http://localhost:8025). Set it empty to
   skip the checks that read the e-mails Keycloak sends.
+- EXPECT_DEMO_USER: set to true for the local overlay, whose demo user (DEMO_USERNAME,
+  DEMO_PASSWORD) must then sign in to both frontends. Otherwise the checks make sure there is no
+  such user, as on a server.
 
 The checks create a user smoke-test-user with a password generated for this run, and delete it at
 the end (except with --prepare-reapply, which keeps it for --after-reapply). Only the Python
@@ -48,6 +51,9 @@ TEST_USER = "smoke-test-user"
 TEST_PASSWORD = "Smoke-" + secrets.token_urlsafe(24)
 TEST_EMAIL = "smoke-test-user@vitruv.localhost"
 HAND_MADE_IDP = "kit"
+# The demo user of compose.local.yaml, if .env doesn't name another one.
+DEFAULT_DEMO_USERNAME = "demo"
+DEFAULT_DEMO_PASSWORD = "vitruv-demo"
 # Headers a client can send to make Keycloak build its URLs for another host.
 FORGED_HOST = {"X-Forwarded-Host": "attacker.example", "X-Forwarded-Proto": "https"}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -238,22 +244,23 @@ def form_action(page, form_id):
     return html.unescape(match.group(1)) if match else None
 
 
-def sign_in(client_id, redirect_uri, verifier, challenge):
+def sign_in(client_id, redirect_uri, verifier, challenge, username=TEST_USER, password=TEST_PASSWORD, label=None):
     """Runs the authorization code flow with PKCE up to the code. Returns (code, state, opener)."""
+    label = label or client_id
     opener = browser()
     state = secrets.token_urlsafe(16)
     status, _, page = call(opener, authorization_url(client_id, redirect_uri, challenge, state))
     action = form_action(page, "kc-form-login") if status == 200 else None
-    if not check(action is not None, "%s: shows the login page for a request with PKCE" % client_id):
+    if not check(action is not None, "%s: shows the login page for a request with PKCE" % label):
         return None, None, opener
-    status, headers, _ = call(opener, action, {"username": TEST_USER, "password": TEST_PASSWORD})
+    status, headers, _ = call(opener, action, {"username": username, "password": password})
     location = headers.get("Location", "") if status == 302 else ""
     returned = query_of(location)
     check(
         location.startswith(redirect_uri) and "code" in returned,
-        "%s: redirects back with a code after signing in" % client_id,
+        "%s: redirects back with a code after signing in" % label,
     )
-    check(returned.get("state") == state, "%s: returns the state it was sent" % client_id)
+    check(returned.get("state") == state, "%s: returns the state it was sent" % label)
     return returned.get("code"), returned.get("state"), opener
 
 
@@ -353,6 +360,42 @@ def check_pkce_client(client_id, user_id):
             check(
                 body.get("refresh_token") is not None,
                 "%s: issues a refresh token" % client_id,
+            )
+
+
+def check_demo_user():
+    """The demo user of compose.local.yaml signs in to both frontends there, and exists nowhere else."""
+    username = S.get("DEMO_USERNAME") or DEFAULT_DEMO_USERNAME
+    status, _, body = admin("GET", "/users?exact=true&username=" + urllib.parse.quote(username))
+    exists = status == 200 and bool(json.loads(body))
+    if S.get("EXPECT_DEMO_USER", "").lower() != "true":
+        check(status == 200 and not exists, "there is no demo user '%s' (only the local overlay has one)" % username)
+        return
+    if not check(exists, "the local overlay created the demo user '%s'" % username):
+        return
+    password = S.get("DEMO_PASSWORD") or DEFAULT_DEMO_PASSWORD
+    for client_id in PKCE_CLIENTS:
+        label = "%s, demo user" % client_id
+        redirect_uri = FRONTEND_URLS[client_id] + "/login/callback"
+        verifier, challenge = pkce_pair()
+        code, _, _ = sign_in(client_id, redirect_uri, verifier, challenge, username, password, label)
+        if not code:
+            continue
+        status, body = token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": client_id,
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            }
+        )
+        if check(status == 200, "%s: signs in with the code flow and PKCE" % label):
+            access = claims(body["access_token"])
+            check(
+                access.get("preferred_username") == username
+                and "user" in access.get("realm_access", {}).get("roles", []),
+                "%s: the token is the demo user's and has the role 'user'" % label,
             )
 
 
@@ -598,6 +641,7 @@ def main():
         check_service_account("collaboration-service", "COLLABORATION_SERVICE_CLIENT_SECRET", "collaboration-service")
         check_self_service()
         check_password_policy(user_id)
+        check_demo_user()
         if prepare_reapply:
             ensure_hand_made_idp()
     finally:
